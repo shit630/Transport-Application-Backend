@@ -9,7 +9,7 @@ const {
 const PaymantRouter = express.Router();
 
 PaymantRouter.patch(
-  "/payments/:id",
+  "/payments/:bookingId",
   authMiddleware,
   rolebaseMiddleware("customer"),
   creatPayment

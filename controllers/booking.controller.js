@@ -4,13 +4,38 @@ const UserModel = require("../models/user.model");
 
 const createBooking = async (req, res) => {
   try {
-    const { pickupLocation, dropLocation } = req.body;
+    const { pickupLocation, dropLocation, transporterId } = req.body;
     const customerId = req.user.id;
+    if (!pickupLocation || !dropLocation || !transporterId) {
+      return res.status(400).json({
+        success: false,
+        message: "All fields are required",
+      });
+    }
+    let transporter;
+    if (transporterId) {
+      transporter = await UserModel.findById(transporterId);
+    }
+    if (transporter && transporter.role !== "transporter") {
+      return res.status(400).json({
+        success: false,
+        message: "TansporterId does not belong to a transporter",
+      });
+    }
     const booking = await BookingModel.create({
       customerId,
       pickupLocation,
       dropLocation,
+      transporterId: transporterId,
+      status: "assigned",
     });
+    if (transporter) {
+      await PaymentModel.create({
+        bookingId: booking._id,
+        amount: 0,
+        status: "pending",
+      });
+    }
     res.status(201).json({
       success: true,
       booking,
@@ -25,18 +50,18 @@ const createBooking = async (req, res) => {
 
 const updateBooking = async (req, res) => {
   try {
-    const { status, amount } = req.body;
+    const { status } = req.body;
+    if (status !== "completed") {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid status value",
+      });
+    }
     const bookingId = req.params.id;
     const transporterId = req.user.id;
     const transporter = await UserModel.findById(transporterId);
-    if (!transporter || transporter.role !== "transporter") {
-      return res.status(403).json({
-        success: false,
-        message: "Forbidden: Only transporters can update bookings",
-      });
-    }
-
     const booking = await BookingModel.findById(bookingId);
+
     if (!booking) {
       return res.status(404).json({
         success: false,
@@ -44,15 +69,18 @@ const updateBooking = async (req, res) => {
       });
     }
 
-    if (booking.status === "pending" && status === "assigned") {
-      booking.transporterId = transporterId;
-      booking.status = status;
-      await PaymentModel.create({
-        bookingId: booking._id,
-        amount,
-        status: "pending",
+    if (
+      !transporter ||
+      transporter.role !== "transporter" ||
+      booking.transporterId.toString() !== transporterId
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: "Forbidden: Only assigned transporters can update bookings",
       });
-    } else if (booking.status === "assigned" && status === "completed") {
+    }
+
+    if (booking.status === "assigned" && status === "completed") {
       const payment = await PaymentModel.findOne({ bookingId: booking._id });
       if (booking.transporterId.toString() !== transporterId) {
         return res.status(403).json({

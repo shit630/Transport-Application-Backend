@@ -1,28 +1,34 @@
+const BookingModel = require("../models/booking.model");
 const PaymentModel = require("../models/payment.model");
 
 const creatPayment = async (req, res) => {
   try {
-    const { id } = req.params;
+    const { bookingId } = req.params;
+    const { amount } = req.body;
 
-    let payment = await PaymentModel.findById(id).populate("bookingId");
-    if (!payment) {
+    const booking = await BookingModel.findById(bookingId);
+    if (!booking) {
       return res.status(404).json({
         success: false,
-        message: "Payment not found",
+        message: "Booking not found",
       });
     }
 
-    if (payment.bookingId.customerId.toString() !== req.user.id) {
+    if (booking.customerId.toString() !== req.user.id) {
       return res.status(403).json({
         success: false,
         message: "You are not authorized to make this payment",
       });
     }
-    payment.status = "paid";
-    const updatedPayment = await payment.save();
+    const payment = await PaymentModel.findOneAndUpdate(
+      { bookingId },
+      { amount, status: "paid" },
+      { new: true }
+    );
     res.status(200).json({
       success: true,
-      payment: updatedPayment,
+      message: "Payment successful",
+      payment,
     });
   } catch (error) {
     res.status(500).json({
@@ -46,7 +52,8 @@ const getPaymentDetailsForABooking = async (req, res) => {
         message: "Payment not found for this booking",
       });
     }
-    const booking = payment.bookingId;
+    const booking = await BookingModel.findById(bookingId);
+
     if (
       booking.customerId.toString() !== req.user.id &&
       booking.transporterId.toString() !== req.user.id
